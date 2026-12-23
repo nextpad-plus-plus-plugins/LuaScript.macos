@@ -30,6 +30,28 @@ Scripts can also register functions to be called when certain events occur, such
 ## Documentation
 The full API documentation can be found [here](http://dail8859.github.io/LuaScript/). Also be sure to check out the [examples](/examples/) directory.
 
+#### Nextpad++ 1.1.5 and later
+A single LuaScript build serves every host version; these parts of the API
+simply start working once the host answers them (on older hosts they keep
+returning `0` / staying silent, exactly as before):
+
+- Properties: `npp.BufferEncoding`, `npp.BufferFormat`,
+  `npp.DefaultForegroundColor` / `npp.DefaultBackgroundColor`,
+  `npp.LanguageDescription`, `npp:MakeCurrentBufferDirty()`,
+  `npp:HideTabBar()` / `npp:HideStatusBar()` and their `Is…Hidden` getters.
+- Callbacks: `OnBeforeSave` now fires before every normal save;
+  `OnFileBeforeRename` / `OnFileRenamed` / `OnFileRenameCancel` /
+  `OnFileBeforeDelete` / `OnFileDeleted` / `OnFileDeleteFailed` start firing.
+- Semantics changes (Windows parity): `OnBeforeShutdown` fires EARLY in the
+  quit sequence and `OnCancelShutdown` fires when the user cancels the quit —
+  scripts must not treat `OnBeforeShutdown` as final (teardown belongs in
+  `OnShutdown`). `npp:DoOpen()` is synchronous on the main thread, so calling
+  it from `OnOpen`/`OnSwitchFile` re-enters those callbacks synchronously,
+  exactly as on Windows.
+- Addressing buffers: a `BufferID` can be used where a Scintilla handle is
+  expected; the host routes the call to that buffer's editor (background
+  buffers included). On older hosts such calls return `0`.
+
 ## Development
 The code has been developed using Visual Studio 2019. To compile the code:
 

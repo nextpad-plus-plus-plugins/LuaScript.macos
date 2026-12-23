@@ -34,10 +34,18 @@ sptr_t MacSciSend(WindowID wid, unsigned int msg, uptr_t wParam, sptr_t lParam) 
          (uintptr_t)wid == (uintptr_t)sGuiNppData._scintillaSecondHandle)) {
         return sGuiNppData._sendMessage((NppHandle)(uintptr_t)wid, msg, wParam, lParam);
     }
-    // Plugin-owned ScintillaView (console panes): direct ObjC call.
+    // Plugin-owned ScintillaView (console panes): direct ObjC call. The
+    // host's EditorView (what a BufferID points to) does not implement
+    // this selector, so the check cleanly separates the two.
     id view = (__bridge id)wid;
     if ([view respondsToSelector:@selector(message:wParam:lParam:)])
         return [view message:msg wParam:wParam lParam:lParam];
+    // Host 1.1.5+ treats any other handle as a BufferID (validated and
+    // routed to that buffer's editor on the main thread), so scripts can
+    // address background buffers. Older hosts return 0 for an unknown
+    // handle - the same dead end this function returned before.
+    if (sGuiNppDataSet)
+        return sGuiNppData._sendMessage((NppHandle)(uintptr_t)wid, msg, wParam, lParam);
     return 0;
 }
 
