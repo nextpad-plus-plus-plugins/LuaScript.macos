@@ -115,6 +115,23 @@ void luaConsoleApplyTheme(const NppData *nppData) {
     bool dark = nppData->_sendMessage(nppData->_nppHandle, NPPM_ISDARKMODEENABLED, 0, 0) != 0;
     int fore = (int)nppData->_sendMessage(nppData->_nppHandle, NPPM_GETEDITORDEFAULTFOREGROUNDCOLOR, 0, 0);
     int back = (int)nppData->_sendMessage(nppData->_nppHandle, NPPM_GETEDITORDEFAULTBACKGROUNDCOLOR, 0, 0);
+    if (fore == 0 && back == 0) {
+        // Pre-1.1.5 host: these messages are not dispatched there and both
+        // return 0 (which would style the console black-on-black). Read the
+        // live theme off the host's own editor view instead — STYLE_DEFAULT
+        // carries the same colors on every host version.
+        fore = (int)nppData->_sendMessage(nppData->_scintillaMainHandle, SCI_STYLEGETFORE, STYLE_DEFAULT, 0);
+        back = (int)nppData->_sendMessage(nppData->_scintillaMainHandle, SCI_STYLEGETBACK, STYLE_DEFAULT, 0);
+        if (fore == 0 && back == 0) { fore = 0x000000; back = 0xFFFFFF; }
+    }
+    // Dark token palette whenever the text actually sits on a dark background:
+    // covers old hosts where NPPM_ISDARKMODEENABLED is not dispatched (returns
+    // 0) and dark editor themes running in light app mode. BGR.
+    if (!dark) {
+        int luma = (back & 0xFF) * 299 + ((back >> 8) & 0xFF) * 587
+                 + ((back >> 16) & 0xFF) * 114;   // 0..255000
+        dark = luma < 128000;
+    }
 
     // Lua token styles (SciLexer SCE_LUA_*): light = the vendored values,
     // dark = a VS-dark-ish equivalent. BGR. bold/italic re-applied because

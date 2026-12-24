@@ -38,7 +38,7 @@ static NppExtensionAPI *sExtensionAPI = nullptr;
 extern "C" void GUIMacInit(const NppData *nppData);
 
 #define PLUGIN_NAME    "LuaScript"
-#define PLUGIN_VERSION "1.0.3"
+#define PLUGIN_VERSION "1.0.4"
 
 // Host 1.1.5 notification; the vendored Notepad_plus_msgs.h predates it.
 #ifndef NPPN_DARKMODECHANGED
