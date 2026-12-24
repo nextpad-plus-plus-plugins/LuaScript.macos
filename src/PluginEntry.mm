@@ -38,7 +38,12 @@ static NppExtensionAPI *sExtensionAPI = nullptr;
 extern "C" void GUIMacInit(const NppData *nppData);
 
 #define PLUGIN_NAME    "LuaScript"
-#define PLUGIN_VERSION "1.0.2"
+#define PLUGIN_VERSION "1.0.3"
+
+// Host 1.1.5 notification; the vendored Notepad_plus_msgs.h predates it.
+#ifndef NPPN_DARKMODECHANGED
+#define NPPN_DARKMODECHANGED (NPPN_FIRST + 27)
+#endif
 
 static NppData nppData;
 static std::vector<FuncItem> funcItems;
@@ -416,6 +421,11 @@ extern "C" NPP_EXPORT void beNotified(SCNotification *n) {
             break;
         }
         case NPPN_LANGCHANGED:         ext.OnLangChange(); break;
+        case NPPN_WORDSTYLESUPDATED:
+        case NPPN_DARKMODECHANGED:
+            // Keep the console on the host's current editor theme.
+            luaConsoleApplyTheme(&nppData);
+            break;
         case NPPN_FILEBEFORELOAD:      ext.OnFileBeforeLoad(); break;
         case NPPN_FILELOADFAILED:      ext.OnFileLoadFailed(); break;
         case NPPN_BEFORESHUTDOWN:      ext.OnBeforeShutdown(); break;

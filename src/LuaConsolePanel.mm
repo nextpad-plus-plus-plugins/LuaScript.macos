@@ -16,6 +16,7 @@
 #include "LuaExtension.h"
 #include "LuaConsoleLogic.h"
 #include "Scintilla.h"
+#include "SciLexer.h"
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -100,6 +101,66 @@ public:
 static MacConsoleSink sSink;
 
 LuaConsoleSink *luaConsoleSink(void) { return &sSink; }
+
+#ifndef NPPM_ISDARKMODEENABLED
+#define NPPM_ISDARKMODEENABLED (NPPMSG + 107)
+#endif
+
+void luaConsoleApplyTheme(const NppData *nppData) {
+    // The console was styled for a light background by the vendored SciTE
+    // logic (LuaConsoleLogic setStyles). This pass re-bases both panes on
+    // the host's current editor colors and swaps the Lua token palette to a
+    // dark-friendly set when the host is in dark mode.
+    if (!sOut || !sIn || !nppData) return;
+    bool dark = nppData->_sendMessage(nppData->_nppHandle, NPPM_ISDARKMODEENABLED, 0, 0) != 0;
+    int fore = (int)nppData->_sendMessage(nppData->_nppHandle, NPPM_GETEDITORDEFAULTFOREGROUNDCOLOR, 0, 0);
+    int back = (int)nppData->_sendMessage(nppData->_nppHandle, NPPM_GETEDITORDEFAULTBACKGROUNDCOLOR, 0, 0);
+
+    // Lua token styles (SciLexer SCE_LUA_*): light = the vendored values,
+    // dark = a VS-dark-ish equivalent. BGR. bold/italic re-applied because
+    // STYLECLEARALL wipes them.
+    struct LS { int style; int light; int dark; int bold; int italic; };
+    static const LS kLuaStyles[] = {
+        { SCE_LUA_COMMENT,       0x008000, 0x55996A, 0, 0 },
+        { SCE_LUA_COMMENTLINE,   0x008000, 0x55996A, 0, 0 },
+        { SCE_LUA_COMMENTDOC,    0x808000, 0x80B380, 0, 0 },
+        { SCE_LUA_LITERALSTRING, 0x4A0095, 0xC086C5, 0, 0 },
+        { SCE_LUA_PREPROCESSOR,  0x004080, 0xD69C56, 0, 0 },
+        { SCE_LUA_WORD,          0xFF0000, 0xD69C56, 1, 0 },
+        { SCE_LUA_NUMBER,        0x0080FF, 0xA8CEB5, 0, 0 },
+        { SCE_LUA_STRING,        0x808080, 0x7891CE, 0, 0 },
+        { SCE_LUA_CHARACTER,     0x808080, 0x7891CE, 0, 0 },
+        { SCE_LUA_OPERATOR,      0x800000, 0xD4D4D4, 1, 0 },
+        { SCE_LUA_WORD2,         0xC08000, 0xFFD69C, 1, 0 },
+        { SCE_LUA_WORD3,         0xFF0080, 0xE0A0D0, 1, 0 },
+        { SCE_LUA_WORD4,         0xA00000, 0x90C0E0, 1, 1 },
+        { SCE_LUA_LABEL,         0x008080, 0xA0D0D0, 1, 0 },
+        { SCE_LUA_WORD5,         0x004080, 0xE0B080, 1, 0 },
+        { SCE_LUA_WORD6,         0x004080, 0xE0B080, 1, 0 },
+    };
+
+    for (id v in @[ sOut, sIn ]) {
+        auto send = ^sptr_t(unsigned int m, uptr_t w, sptr_t l) {
+            return [v message:m wParam:w lParam:l];
+        };
+        send(SCI_STYLESETFORE, STYLE_DEFAULT, fore);
+        send(SCI_STYLESETBACK, STYLE_DEFAULT, back);
+        send(SCI_STYLECLEARALL, 0, 0);
+        for (const LS &st : kLuaStyles) {
+            send(SCI_STYLESETFORE, (uptr_t)st.style, dark ? st.dark : st.light);
+            send(SCI_STYLESETBACK, (uptr_t)st.style, back);
+            if (st.bold)   send(SCI_STYLESETBOLD, (uptr_t)st.style, 1);
+            if (st.italic) send(SCI_STYLESETITALIC, (uptr_t)st.style, 1);
+        }
+        // Prompt margin blends into the content background.
+        send(SCI_STYLESETBACK, STYLE_LINENUMBER, back);
+        send(SCI_STYLESETFORE, STYLE_LINENUMBER, 0x9B9B9B);
+        send(SCI_SETCARETFORE, (uptr_t)fore, 0);
+        send(SCI_SETSELBACK, 1, dark ? 0x585858 : 0xE0E0E0);
+    }
+    // Error text (style 39, STYLECLEARALL wiped it).
+    outSend(SCI_STYLESETFORE, 39, dark ? 0x5050FF : 0x0000FF);
+}
 
 const char *luaConsoleGlobalConstants(void) {
     static std::string cached;
@@ -245,7 +306,6 @@ static id makeSciView(void) {
 
 NSView *luaConsoleCreate(const NppData *nppData, NppExtensionAPI *api) {
     if (sPanel) return sPanel;
-    (void)nppData;
 
     sOut = makeSciView();
     sIn  = makeSciView();
@@ -259,7 +319,6 @@ NSView *luaConsoleCreate(const NppData *nppData, NppExtensionAPI *api) {
     if (!sLogic) sLogic = new LuaConsole();
     sLogic->setupOutput(sWinOut);
     sLogic->setupInput(sWinIn);
-    outSend(SCI_STYLESETFORE, 39, 0x0000FF); // Red error message (BGR)
 
     // Chrome: output wraps (no horizontal bar or corner square), the input
     // never shows its own scrollers, and both use the host editor's
@@ -269,14 +328,12 @@ NSView *luaConsoleCreate(const NppData *nppData, NppExtensionAPI *api) {
     inSend(SCI_SETVSCROLLBAR, 0);
     applyScrollerStyle();
 
-    // Prompt margins (margin 1, text type). The margin blends into the
-    // content background — no grey strip, no corner artifacts — and the
-    // triangle glyphs render in a muted grey.
+    // Prompt margins (margin 1, text type). Colors come from the theme
+    // pass below.
     for (id v in @[ sOut, sIn ]) {
-        [v message:SCI_STYLESETBACK wParam:STYLE_LINENUMBER lParam:0xFFFFFF];
-        [v message:SCI_STYLESETFORE wParam:STYLE_LINENUMBER lParam:0x9B9B9B];
         [v message:SCI_SETMARGINTYPEN wParam:1 lParam:SC_MARGIN_TEXT];
     }
+    luaConsoleApplyTheme(nppData);
     sptr_t promptW = outSend(SCI_TEXTWIDTH, STYLE_LINENUMBER, (sptr_t)kPrompt) * 2;
     outSend(SCI_SETMARGINWIDTHN, 1, promptW);
     inSend(SCI_SETMARGINWIDTHN, 1, promptW);

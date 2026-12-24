@@ -18,3 +18,6 @@ void luaConsoleFocusInput(void);
 /// Space-joined Sci+Npp constant names (for keyword styling of startup.lua).
 /// Safe before the panel exists — instantiates the console logic on demand.
 const char *luaConsoleGlobalConstants(void);
+/// Restyle both panes from the host's current editor theme (light/dark).
+/// Call after creation and on NPPN_WORDSTYLESUPDATED / NPPN_DARKMODECHANGED.
+void luaConsoleApplyTheme(const NppData *nppData);
